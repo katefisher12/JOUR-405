@@ -107,43 +107,88 @@ sd(team_records$win_pct, na.rm = TRUE)
 read_csv("average_ticket_price_for_philadelphia_eagles_home_games_from_2010_to_2023_in_u.s._dollars")
 ```
 
-#So I have it downloaded as a CSV file and it is in my project folder in Github I'm not quite sure as to why I can't pull up the ticket price data I think it may be a similar issue to last time as well.
-
+#Here I am running the code to read the ticket prices for the eagles again.
 
 ```{r}
-library(tidyverse)
-
 base_url <- "https://raw.githubusercontent.com/katefisher12/JOUR-405/main/project/"
+read_prices <- function(filename, team, skip) {
+  read_csv(paste0(base_url, URLencode(filename)), skip = skip,
+           col_names = c("year", "avg_price"), col_types = "dd") |>
+    filter(!is.na(year)) |>
+    mutate(team = team)
+}
 
-# Names match the 29 columns in each team-record CSV, in order.
-column_names <- c(
-  "Year", "Average ticket price in U.S. dollars",
+prices <- bind_rows(
+  read_prices("average_ticket_price_for_dallas_cowboys_home_games_from_2006_to_2023_in_u.s._dollars (1) (1).csv", "Dallas Cowboys", 3),
+  read_prices("average_ticket_price_for_new_york_giants_home_games_from_2006_to_2023_in_u.s._dollars.csv", "New York Giants", 1),
+  read_prices("average_ticket_price_for_philadelphia_eagles_home_games_from_2010_to_2023_in_u.s._dollars.csv", "Philadelphia Eagles", 1),
+  read_prices("average_ticket_price_for_washington_commanders_home_games_from_2006_to_2023_in_u.s._dollars.csv", "Washington Commanders", 1)
 )
+View(prices)
 
-
-read_team <- function(filename, team_name) {
-  read_csv(
-    paste0(base_url, filename),
-    skip = 2,
-    col_names = column_names,
-    col_types = cols(.default = col_character())
-  ) |>
-
-
-cowboys <- read_team("cowboys.csv", "Dallas Cowboys")
-eagles <- read_team("eaglesscore.csv", "Philadelphia Eagles")
-giants <- read_team("giantsscore.csv", "New York Giants")
-commanders <- read_team("commanders.score.csv", "Washington Commanders")
-
-ticket_prices <- bind_rows(cowboys, eagles, giants, commanders)
-
-# Examine the cleaned data.
-glimpse(ticket_prices)
-
-ticket_prices |>
-  select(Year, Average ticket price in U.S. dollars) |>
-  arrange(Average ticket price in U.S. dollars,(year))
 ```
 
-# I tried experimenting with the code you gave me but kept getting this error when my files are supposedly exported as CVS's in my github folder. (Error in c("Year", "Average ticket price in U.S. dollars", ) : 
-  argument 3 is empty)
+#This is one of the codes you had helped me with in order to view prices of the teams from 2006 or 2010 until 2023.
+
+```{r}
+price_changes <- prices |>
+  arrange(team, year) |>
+  group_by(team) |>
+  mutate(
+    prior_price = lag(avg_price),
+    pct_change = 100 * (avg_price - prior_price) / prior_price,
+    years_since = year - lag(year)      # 2 for 2018, since 2017 is missing
+  ) |>
+  ungroup()
+
+# Shift each season forward a year, so the 2022 record sits next to 2023 prices.
+prior_records <- team_records |>
+  transmute(team, year = year + 1, prior_win_pct = win_pct)
+
+price_vs_record <- price_changes |>
+  left_join(prior_records, by = c("team", "year")) |>
+  filter(!is.na(pct_change))
+
+price_vs_record |>
+  select(team, year, avg_price, pct_change, prior_win_pct)
+  
+```
+#Here I am finding the average price and percent change as well as the prior winning percentage. This will help me with my comparison and models. Another code you had suggested. 
+```{r}
+prior_records <- team_records |>
+  transmute(team, year = year + 1, prior_win_pct = win_pct)
+
+price_vs_record <- price_changes |>
+  left_join(prior_records, by = c("team", "year")) |>
+  filter(!is.na(pct_change))
+cor.test(price_vs_record$prior_win_pct,
+         price_vs_record$pct_change)
+```
+```{r}
+library(ggplot2)
+
+ggplot(price_vs_record, aes(x = prior_win_pct, y = pct_change)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Previous Winning Percentage vs. Ticket Price Changes",
+    x = "Previous Season Winning Percentage",
+    y = "Ticket Price Change (%)"
+  ) +
+  theme_minimal()
+```
+# These codes are put together but the first code is showing correlation with a 95 percent confidence interval meaning that it is highly accurate. Underneath it that code is creating a scatter-plot with my data comparing ticket price changes and previous winning percentage. As you can see, the line is showing a slightly positive relationship between a team's previous-season winning percentage and its ticket-price changes.The line going slightly upwards shows that teams with a higher winning percentages are more likely to increase ticket prices. But, the scatter-plot still has dots all over the graph showing that ticket-prices changes vary. Overall, this data proves that just basing off a teams winning percentage along is not a strong predictor of a teams ticket prices.
+```{r}
+model <- lm(pct_change ~ prior_win_pct, data = price_vs_record)
+summary(model)
+```
+#This model has a p-value of 0.434 which is greater than 0.05 meaning there is not enough evidence of a statistically significant relationship. It also has an r-squared value of 0.01057 which indicates that the model explains only 1.06% of the variation of ticket-price changes. Basically there are other reasons for a ticket price change and it is not only based on a teams winning percentage. 
+
+#Story Pitch: 
+Does an NFL team's winning record directly correlate to a higher ticket price?
+My main findings tested this theory. I looked at NFC East teams (Dallas Cowboys, New York Giants, Philadelphia Eagles, Washington Commanders). Based on my results I found that there is a slightly positive relationship between a teams winning record and an increase in their ticket prices. But since my p-value is greater than 0.05 (0.434) the findings are not statistically significant. I found that winning Percentages only explained about 1% of ticket-price changes. Basically meaning that although it has a small effect there are many other reasons for a team to raise their ticket prices, and a teams record doesn't necessarily determine the increase. 
+#Potential Problems: 
+Since my analysis only tested teams in the NFC East instead of every NFL teams my results may not represent the entire league as a whole. I also only tested winning percentages not other factors that may influence ticket prices, such as if the team had a new stadium that year or if that team had more popularity that year. When I say popularity it could relate to social media or maybe they got a new coach or new players that are more popular among fans. The teams also had different amounts of available data for example, the Eagles only had data from 2010-2023 while the other teams had data available from 2006-2023. 
+#Story Plan
+My story would be centered around the idea that there are many variations that effect an increase in ticket prices, and that a team's winning record doesn't have a statistically significant effect. I would want to talk to sports economists and ticket-pricing experts to learn what factors influence ticket prices. It would also be helpful to run more analyses with different data from teams other than the NFC East. I would also want to talk to NFL attendees or season ticket holders to see their opinions on ticket prices regardless of their specific team's performance throughout the seasons. Overall, my story would ask the question, "Why do NFL ticket prices continue to be expensive, even when teams aren't performing well?" 
+
